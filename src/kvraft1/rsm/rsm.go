@@ -95,11 +95,6 @@ func (rsm *RSM) Raft() raftapi.Raft {
 // 
 // When applyCh closes, the reader should wake every waiting Submit with ErrWrongLeader. TestShutdown4A checks this.
 func (rsm *RSM) Submit(req any) (rpc.Err, any) {
-
-	// Submit creates an Op structure to run a command through Raft;
-	// for example: op := Op{Me: rsm.me, Id: id, Req: req}, where req
-	// is the argument to Submit and id is a unique id for the op.
-
 	// To help the reader goroutine match applyCh messages with waiting calls to rsm.Submit(), Submit() 
 	// should wrap each client operation in an Op structure along with a unique identifier. Submit() should then wait
 	//  until the operation has committed and been executed, and return the result of execution (the value returned 
@@ -117,7 +112,6 @@ func (rsm *RSM) Submit(req any) (rpc.Err, any) {
 		ms := 10 + (rand.Int64() % 10)
 		time.Sleep(time.Duration(ms) * time.Millisecond)
 
-		// Just tells the client: Can't confirm
 		rsm.mu.Lock()
 	
 		res, ok := rsm.results[op.Id]
@@ -135,11 +129,20 @@ func (rsm *RSM) Submit(req any) (rpc.Err, any) {
 			// It can be the case the op was commited, but leader changed OR op was not
 			// commited and leader changed, you do NOT know if it will be applied shortly. 
 
-			// Returning an error from Submit doesn't undo anything in Raft. 
-			// Once committed, the op is applied on every peer.
-			// The client hears ErrWrongLeader, retries on the new leader, and the op runs a second time.
-			// If it waited "because it will probably be applied soon", a partitioned ex-leader
-			// whose op never committed would wait forever.
+			/*
+			Returning an error from Submit doesn't undo anything in Raft. 
+			Once committed, the op is applied on every peer.
+			The client hears ErrWrongLeader, retries on the new leader, and the op runs a second time.
+
+			Submit doesn't just keep waiting for the result. 
+			In the uncommitted case the op may be overwritten, and then its id 
+			never appears in the results map. A Submit that waits only for its result would never
+			return, and the client would hang on a server that can't help it. Returning ErrWrongLeader 
+			lets the client go find the real leader.
+
+			When leadership changes, Submit chooses "return quickly and maybe run twice" over 
+			"wait and maybe hang forever". The version check on Put makes running twice harmless.
+			*/
 			rsm.mu.Unlock()		
 			break
 		}
@@ -151,6 +154,7 @@ func (rsm *RSM) Submit(req any) (rpc.Err, any) {
 		
 		rsm.mu.Unlock()	
 	}
+	// Just tells the client: Can't confirm
 	return rpc.ErrWrongLeader, nil // i'm dead, try another server.
 }
 
