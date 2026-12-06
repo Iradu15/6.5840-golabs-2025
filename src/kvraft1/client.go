@@ -78,12 +78,12 @@ func (ck *Clerk) Put(key string, value string, version rpc.Tversion) rpc.Err {
 		
 		for i := range ck.servers{
 			ok := ck.clnt.Call(ck.servers[i], "KVServer.Put", &args, &reply)
-			if ok {
+			if ok && reply.Err != rpc.ErrWrongLeader {
 				// err can be ErrVersion, ErrNoKey, ErrWrongLeader, Err.ok 
 				err := reply.Err
-				if err == rpc.ErrWrongLeader{
-					continue
-				}
+				// if err == rpc.ErrWrongLeader{
+				// 	continue
+				// }
 				
 				if retry && err == rpc.ErrVersion {
 					err = rpc.ErrMaybe
@@ -92,7 +92,9 @@ func (ck *Clerk) Put(key string, value string, version rpc.Tversion) rpc.Err {
 			}
 
 			retry = true
-			time.Sleep(100 * time.Millisecond)
+			if !ok {
+				time.Sleep(10 * time.Millisecond)
+			}
 		}
 	}
 }

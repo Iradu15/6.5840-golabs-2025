@@ -59,11 +59,11 @@ func (kv *KVServer) DoOp(req any) any {
 
 		vkMap, ok := kv.keyValueMap[req.Key]
 		
-		// empty key and wrong version because it though it had a certain version but it didnt exist actually
+		// empty key and wrong version because it thought it had a certain version but it didnt exist actually
 		if !ok && req.Version!=0{
 			return DoOpResponseType{rpc.ErrNoKey, ValueVersionPair{}}	
 		}
-		
+
 		if vkMap.Version != req.Version{
 			return DoOpResponseType{rpc.ErrVersion, ValueVersionPair{vkMap.Value, vkMap.Version}}
 		}
